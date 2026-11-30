@@ -3,6 +3,13 @@
 
 #include "types.h"
 
+typedef enum {
+    RINGBUF_RESULT_OK,
+    RINGBUF_RESULT_ERROR,
+    RINGBUF_RESULT_EMPTY,
+    RINGBUF_RESULT_FULL,
+} RingBufResult;
+
 typedef struct {
     size_t element_size;
 
@@ -15,8 +22,9 @@ typedef struct {
 } RingBuf;
 
 RingBuf ringbuf_create(size_t element_size, size_t capacity);
-bool ringbuf_push(RingBuf* rb, const void* element);
-bool ringbuf_pop(RingBuf* rb, void* out);
+bool ringbuf_is_full(RingBuf* rb);
+RingBufResult ringbuf_push(RingBuf* rb, const void* element);
+RingBufResult ringbuf_pop(RingBuf* rb, void* out);
 void ringbuf_destroy(RingBuf* rb);
 
 #endif

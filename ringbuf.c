@@ -23,14 +23,16 @@ RingBuf ringbuf_create(size_t element_size, size_t capacity)
     return rb;
 }
 
-bool ringbuf_push(RingBuf* rb, const void* element)
+bool ringbuf_is_full(RingBuf* rb) { return rb->count == rb->capacity; }
+
+RingBufResult ringbuf_push(RingBuf* rb, const void* element)
 {
     if (!element || !rb || !rb->buf) {
-        return false;
+        return RINGBUF_RESULT_ERROR;
     }
 
-    if (rb->count == rb->capacity) {
-        return false;
+    if (ringbuf_is_full(rb)) {
+        return RINGBUF_RESULT_FULL;
     }
 
     void* dest = rb->buf + (rb->write_idx * rb->element_size);
@@ -40,17 +42,17 @@ bool ringbuf_push(RingBuf* rb, const void* element)
     ++rb->count;
     rb->write_idx = (rb->write_idx + 1) % rb->capacity;
 
-    return true;
+    return RINGBUF_RESULT_OK;
 }
 
-bool ringbuf_pop(RingBuf* rb, void* out)
+RingBufResult ringbuf_pop(RingBuf* rb, void* out)
 {
-    if (!rb || !rb->buf || rb->count == 0) {
-        return false;
+    if (!rb || !rb->buf || !out) {
+        return RINGBUF_RESULT_ERROR;
     }
 
-    if (!out) {
-        return false;
+    if (rb->count == 0) {
+        return RINGBUF_RESULT_EMPTY;
     }
 
     void* src = rb->buf + (rb->read_idx * rb->element_size);
@@ -60,7 +62,7 @@ bool ringbuf_pop(RingBuf* rb, void* out)
     --rb->count;
     rb->read_idx = (rb->read_idx + 1) % rb->capacity;
 
-    return true;
+    return RINGBUF_RESULT_OK;
 }
 
 void ringbuf_destroy(RingBuf* rb)
