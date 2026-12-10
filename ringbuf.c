@@ -23,7 +23,9 @@ RingBuf ringbuf_create(size_t element_size, size_t capacity)
     return rb;
 }
 
-bool ringbuf_is_full(RingBuf* rb) { return rb->count == rb->capacity; }
+bool ringbuf_is_full(const RingBuf* rb) { return rb->count == rb->capacity; }
+
+bool ringbuf_is_empty(const RingBuf* rb) { return rb->count == 0; }
 
 RingBufResult ringbuf_push(RingBuf* rb, const void* element)
 {

@@ -22,7 +22,8 @@ typedef struct {
 } RingBuf;
 
 RingBuf ringbuf_create(size_t element_size, size_t capacity);
-bool ringbuf_is_full(RingBuf* rb);
+bool ringbuf_is_full(const RingBuf* rb);
+bool ringbuf_is_empty(const RingBuf* rb);
 RingBufResult ringbuf_push(RingBuf* rb, const void* element);
 RingBufResult ringbuf_pop(RingBuf* rb, void* out);
 void ringbuf_destroy(RingBuf* rb);
