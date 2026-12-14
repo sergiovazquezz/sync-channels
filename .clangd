@@ -1,2 +1,7 @@
 CompileFlags:
-  Add: [-xc, -std=c11]
+  Add: [-xc, -std=gnu11, -pthread]
+---
+If:
+  PathMatch: (tests|bench)/.*\.c
+CompileFlags:
+  Add: [-I../src]

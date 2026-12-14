@@ -27,7 +27,7 @@ static void* recv_in_order(void* arg)
 static void channel_transfers_in_order()
 {
     Channel* channel;
-    i8 rc = channel_create(&channel, CHANNEL_BACKEND_MUTEX, sizeof(size_t), 1);
+    int rc = channel_create(&channel, CHANNEL_BACKEND_MUTEX, sizeof(size_t), 1);
     assert(rc == 0 && "Failed to create channel\n");
 
     const size_t max_values = 1000;
@@ -53,7 +53,7 @@ static void channel_transfers_in_order()
 static void channel_try_operations()
 {
     Channel* channel;
-    i8 rc = channel_create(&channel, CHANNEL_BACKEND_MUTEX, sizeof(int), 2);
+    int rc = channel_create(&channel, CHANNEL_BACKEND_MUTEX, sizeof(int), 2);
     assert(rc == 0 && "Failed to create channel\n");
 
     int recv = 0;

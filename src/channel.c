@@ -32,15 +32,9 @@ typedef struct {
     pthread_cond_t cond;
 } MutexChannel;
 
-typedef struct {
-} AtomicChannel;
-
 struct Channel {
     ChannelBackend backend;
-    union {
-        MutexChannel mutex;
-        AtomicChannel atomic;
-    };
+    MutexChannel mutex;
 };
 
 static inline bool is_valid_backend(ChannelBackend backend)
@@ -48,8 +42,8 @@ static inline bool is_valid_backend(ChannelBackend backend)
     return backend == CHANNEL_BACKEND_MUTEX;
 }
 
-i8 channel_create(Channel** out, ChannelBackend backend, size_t element_size,
-                  size_t capacity)
+int channel_create(Channel** out, ChannelBackend backend, size_t element_size,
+                   size_t capacity)
 {
     if (!is_valid_backend(backend)) {
         return -1;

@@ -1,5 +1,3 @@
-#include "types.h"
-
 #include <pthread.h>
 
 typedef enum {
@@ -17,8 +15,8 @@ typedef enum {
 
 typedef struct Channel Channel;
 
-i8 channel_create(Channel** out, ChannelBackend backend, size_t element_size,
-                  size_t capacity);
+int channel_create(Channel** out, ChannelBackend backend, size_t element_size,
+                   size_t capacity);
 
 ChannelResult channel_try_send(Channel* channel, const void* element);
 ChannelResult channel_try_recv(Channel* channel, void* out);
