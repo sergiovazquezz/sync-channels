@@ -37,7 +37,7 @@ RingBufResult ringbuf_push(RingBuf* rb, const void* element)
         return RINGBUF_RESULT_FULL;
     }
 
-    void* dest = rb->buf + (rb->write_idx * rb->element_size);
+    u8* dest = rb->buf + (rb->write_idx * rb->element_size);
 
     memcpy(dest, element, rb->element_size);
 
@@ -57,7 +57,7 @@ RingBufResult ringbuf_pop(RingBuf* rb, void* out)
         return RINGBUF_RESULT_EMPTY;
     }
 
-    void* src = rb->buf + (rb->read_idx * rb->element_size);
+    const u8* src = rb->buf + (rb->read_idx * rb->element_size);
 
     memcpy(out, src, rb->element_size);
 
