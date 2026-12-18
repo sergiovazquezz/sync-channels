@@ -2,3 +2,4 @@
 /a.out.dSYM/Contents
 /tests/channel_tests
 /bench/channel_bench
+/perf.data*

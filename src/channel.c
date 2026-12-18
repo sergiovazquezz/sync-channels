@@ -142,20 +142,22 @@ ChannelResult channel_send(Channel* channel, const void* element)
     }
 
     if (channel->backend == CHANNEL_BACKEND_MUTEX) {
-        if (pthread_mutex_lock(&channel->mutex.mutex) != 0) {
+        MutexChannel* backend = &channel->mutex;
+
+        if (pthread_mutex_lock(&backend->mutex) != 0) {
             return CHANNEL_RESULT_ERROR;
         }
 
         RingBufResult rb_err;
-        pthread_cleanup_push(cleanup_handler, &channel->mutex.mutex);
+        pthread_cleanup_push(cleanup_handler, &backend->mutex);
 
-        while (ringbuf_is_full(&channel->mutex.ringbuf)) {
-            pthread_cond_wait(&channel->mutex.cond, &channel->mutex.mutex);
+        while (backend->ringbuf.count == backend->ringbuf.capacity) {
+            pthread_cond_wait(&backend->cond, &backend->mutex);
         }
 
-        rb_err = ringbuf_push(&channel->mutex.ringbuf, element);
+        rb_err = ringbuf_push(&backend->ringbuf, element);
 
-        pthread_cond_broadcast(&channel->mutex.cond);
+        pthread_cond_broadcast(&backend->cond);
         pthread_cleanup_pop(1);
 
         if (rb_err == RINGBUF_RESULT_OK) {
@@ -173,20 +175,22 @@ ChannelResult channel_recv(Channel* channel, void* out)
     }
 
     if (channel->backend == CHANNEL_BACKEND_MUTEX) {
-        if (pthread_mutex_lock(&channel->mutex.mutex) != 0) {
+        MutexChannel* backend = &channel->mutex;
+
+        if (pthread_mutex_lock(&backend->mutex) != 0) {
             return CHANNEL_RESULT_ERROR;
         }
 
         RingBufResult rb_err;
-        pthread_cleanup_push(cleanup_handler, &channel->mutex.mutex);
+        pthread_cleanup_push(cleanup_handler, &backend->mutex);
 
-        while (ringbuf_is_empty(&channel->mutex.ringbuf)) {
-            pthread_cond_wait(&channel->mutex.cond, &channel->mutex.mutex);
+        while (backend->ringbuf.count == 0) {
+            pthread_cond_wait(&backend->cond, &backend->mutex);
         }
 
-        rb_err = ringbuf_pop(&channel->mutex.ringbuf, out);
+        rb_err = ringbuf_pop(&backend->ringbuf, out);
 
-        pthread_cond_broadcast(&channel->mutex.cond);
+        pthread_cond_broadcast(&backend->cond);
         pthread_cleanup_pop(1);
 
         if (rb_err == RINGBUF_RESULT_OK) {
