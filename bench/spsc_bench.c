@@ -1,3 +1,4 @@
+#include "benchmark.h"
 #include "channel.h"
 #include "types.h"
 
@@ -6,10 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
-#define DEFAULT_CAPACITY 1024
-#define DEFAULT_MSG_COUNT 1000000
 #define DEFAULT_CHANNEL_BACKEND CHANNEL_BACKEND_MUTEX
 
 typedef struct {
@@ -18,19 +16,7 @@ typedef struct {
     struct timespec end;
 } BenchmarkTask;
 
-static struct timespec time_now()
-{
-    struct timespec now;
-
-    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
-        perror("clock_gettime");
-        exit(EXIT_FAILURE);
-    }
-
-    return now;
-}
-
-void* recv_worker(void* arg)
+static void* recv_worker(void* arg)
 {
     BenchmarkTask* task = arg;
 
@@ -57,18 +43,16 @@ void* recv_worker(void* arg)
     return NULL;
 }
 
-int main()
+double spsc_run_once(size_t capacity, u64 msg_count)
 {
-    size_t capacity = DEFAULT_CAPACITY;
-    u64 msg_count = DEFAULT_MSG_COUNT;
-
     struct timespec start = time_now();
 
     Channel* channel = NULL;
     int rc = channel_create(&channel, DEFAULT_CHANNEL_BACKEND, sizeof(u64),
                             capacity);
     if (rc != 0) {
-        return EXIT_FAILURE;
+        fprintf(stderr, "Failed to create channel\n");
+        exit(EXIT_FAILURE);
     }
 
     pthread_t recv_thread;
@@ -78,7 +62,7 @@ int main()
     if (rc != 0) {
         fprintf(stderr, "pthread_create: %s\n", strerror(rc));
         channel_destroy(channel);
-        return EXIT_FAILURE;
+        exit(EXIT_FAILURE);
     }
 
     for (u64 value = 0; value < msg_count; ++value) {
@@ -86,14 +70,14 @@ int main()
 
         if (chan_res != CHANNEL_RESULT_OK) {
             fprintf(stderr, "Failed to send %" PRIu64 "\n", value);
-            return EXIT_FAILURE;
+            exit(EXIT_FAILURE);
         }
     }
 
     rc = pthread_join(recv_thread, NULL);
     if (rc != 0) {
-        fprintf(stderr, "Failed to join thread\n");
-        return EXIT_FAILURE;
+        fprintf(stderr, "pthread_join: %s\n", strerror(rc));
+        exit(EXIT_FAILURE);
     }
 
     channel_destroy(channel);
@@ -103,13 +87,8 @@ int main()
 
     if (seconds <= 0) {
         fprintf(stderr, "Elapsed time is invalid\n");
-        return EXIT_FAILURE;
+        exit(EXIT_FAILURE);
     }
 
-    printf("capacity=%zu messages=%" PRIu64
-           " elapsed=%.9f s throughput=%.2f messages/s cost=%.2f ns/message\n",
-           capacity, msg_count, seconds, msg_count / seconds,
-           seconds * 1e9 / msg_count);
-
-    return EXIT_SUCCESS;
+    return msg_count / seconds;
 }

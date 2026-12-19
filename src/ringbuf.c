@@ -38,7 +38,9 @@ RingBufResult ringbuf_push(RingBuf* rb, const void* element)
     memcpy(dest, element, rb->element_size);
 
     ++rb->count;
-    rb->write_idx = (rb->write_idx + 1) % rb->capacity;
+    if (++rb->write_idx == rb->capacity) {
+        rb->write_idx = 0;
+    }
 
     return RINGBUF_RESULT_OK;
 }
@@ -58,7 +60,9 @@ RingBufResult ringbuf_pop(RingBuf* rb, void* out)
     memcpy(out, src, rb->element_size);
 
     --rb->count;
-    rb->read_idx = (rb->read_idx + 1) % rb->capacity;
+    if (++rb->read_idx == rb->capacity) {
+        rb->read_idx = 0;
+    }
 
     return RINGBUF_RESULT_OK;
 }
