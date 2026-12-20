@@ -15,4 +15,11 @@ typedef int16_t i16;
 typedef int32_t i32;
 typedef int64_t i64;
 
+typedef enum {
+    RINGBUF_RESULT_OK,
+    RINGBUF_RESULT_ERROR,
+    RINGBUF_RESULT_EMPTY,
+    RINGBUF_RESULT_FULL,
+} RingBufResult;
+
 #endif

@@ -3,13 +3,6 @@
 
 #include "types.h"
 
-typedef enum {
-    RINGBUF_RESULT_OK,
-    RINGBUF_RESULT_ERROR,
-    RINGBUF_RESULT_EMPTY,
-    RINGBUF_RESULT_FULL,
-} RingBufResult;
-
 typedef struct {
     size_t element_size;
 
