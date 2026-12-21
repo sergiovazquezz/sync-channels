@@ -10,7 +10,7 @@ typedef enum {
 
 typedef enum {
     CHANNEL_BACKEND_MUTEX,
-    CHANNEL_BACKEND_ATOMIC
+    CHANNEL_BACKEND_SPSC,
 } ChannelBackend;
 
 typedef struct Channel Channel;

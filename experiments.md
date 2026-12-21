@@ -7,6 +7,10 @@
 - Using 2 conditional variables.
 - Separating the RingBuf and Mutex into different cache lines.
 
+### SPSC
+
+- Using 2 semaphores `slots` and `items` for blocking operations.
+
 ## Helped
 
 ### Mutex

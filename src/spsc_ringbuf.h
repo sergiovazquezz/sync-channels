@@ -11,8 +11,8 @@ typedef struct {
     u8* data;
     size_t capacity;
 
-    atomic_size_t read_idx;
-    atomic_size_t write_idx;
+    _Atomic size_t read_idx;
+    _Atomic size_t write_idx;
 } SpscRingBuf;
 
 SpscRingBuf spsc_ringbuf_create(size_t element_size, size_t capacity);

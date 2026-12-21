@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define DEFAULT_CHANNEL_BACKEND CHANNEL_BACKEND_MUTEX
+#define DEFAULT_CHANNEL_BACKEND CHANNEL_BACKEND_SPSC
 
 typedef struct {
     Channel* channel;

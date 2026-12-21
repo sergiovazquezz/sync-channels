@@ -5,8 +5,8 @@ CFLAGS = -std=gnu11 -Wall -Wextra -Wpedantic -g -O1 \
         -fsanitize=address,undefined -fno-omit-frame-pointer
 CFLAGS_RELEASE = -std=gnu11 -Wall -Wextra -Wpedantic -O2
 
-CHANNEL_SOURCES = src/channel.c src/ringbuf.c
-CHANNEL_HEADERS = src/channel.h src/ringbuf.h src/types.h
+CHANNEL_SOURCES = src/channel.c src/ringbuf.c src/spsc_ringbuf.c
+CHANNEL_HEADERS = src/channel.h src/ringbuf.h src/spsc_ringbuf.h src/types.h
 
 runtest: bin/channel_tests
 	./bin/channel_tests
