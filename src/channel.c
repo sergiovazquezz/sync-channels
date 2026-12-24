@@ -5,7 +5,8 @@
 #include "types.h"
 
 #include <limits.h>
-#include <semaphore.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 
 static inline ChannelResult map_rb_err(RingBufResult e)
@@ -38,9 +39,39 @@ typedef struct {
 
 typedef struct {
     SpscRingBuf ringbuf;
-    sem_t slots;
-    sem_t items;
+    pthread_mutex_t mutex;
+    pthread_cond_t cond;
+    atomic_bool sender_waiting;
+    atomic_bool receiver_waiting;
 } SpscChannel;
+
+typedef struct {
+    pthread_mutex_t* mutex;
+    atomic_bool* waiting;
+} SpscWait;
+
+static void spsc_finish_wait(void* arg)
+{
+    SpscWait* wait = arg;
+    atomic_store_explicit(wait->waiting, false, memory_order_relaxed);
+
+    if (pthread_mutex_unlock(wait->mutex)) {
+        abort();
+    }
+}
+
+static inline void spsc_notify(SpscChannel* spsc, const atomic_bool* waiting)
+{
+    atomic_thread_fence(memory_order_seq_cst);
+    if (atomic_load_explicit(waiting, memory_order_relaxed) == false) {
+        return;
+    }
+
+    if (pthread_mutex_lock(&spsc->mutex) || pthread_cond_signal(&spsc->cond) ||
+        pthread_mutex_unlock(&spsc->mutex)) {
+        abort();
+    }
+}
 
 struct Channel {
     ChannelBackend backend;
@@ -76,7 +107,7 @@ int channel_create(Channel** out, ChannelBackend backend, size_t element_size,
         channel->backend = backend;
         channel->mutex.ringbuf = rb;
 
-        if (pthread_mutex_init(&channel->mutex.mutex, NULL) != 0) {
+        if (pthread_mutex_init(&channel->mutex.mutex, NULL)) {
             goto destroy_ringbuf;
         }
 
@@ -103,19 +134,22 @@ int channel_create(Channel** out, ChannelBackend backend, size_t element_size,
             goto free_channel;
         }
 
-        if (sem_init(&channel->spsc.items, 0, 0)) {
+        if (pthread_mutex_init(&channel->spsc.mutex, NULL)) {
             goto destroy_spsc_ringbuf;
         }
 
-        if (sem_init(&channel->spsc.slots, 0, capacity)) {
-            goto destroy_items;
+        if (pthread_cond_init(&channel->spsc.cond, NULL)) {
+            goto destroy_spsc_mutex;
         }
+
+        atomic_init(&channel->spsc.sender_waiting, false);
+        atomic_init(&channel->spsc.receiver_waiting, false);
 
         *out = channel;
         return 0;
 
-    destroy_items:
-        sem_destroy(&channel->spsc.items);
+    destroy_spsc_mutex:
+        pthread_mutex_destroy(&channel->spsc.mutex);
     destroy_spsc_ringbuf:
         spsc_ringbuf_destroy(&channel->spsc.ringbuf);
     }
@@ -149,18 +183,9 @@ ChannelResult channel_try_send(Channel* channel, const void* element)
     } else if (channel->backend == CHANNEL_BACKEND_SPSC) {
         SpscChannel* spsc = &channel->spsc;
 
-        if (sem_trywait(&spsc->slots) != 0) {
-            return CHANNEL_RESULT_FULL;
-        }
-
         RingBufResult rb_err = spsc_ringbuf_push(&spsc->ringbuf, element);
-        ChannelResult result = map_rb_err(rb_err);
 
-        if (result == CHANNEL_RESULT_OK) {
-            sem_post(&spsc->items);
-        }
-
-        return result;
+        return map_rb_err(rb_err);
     }
 
     return CHANNEL_RESULT_ERROR;
@@ -189,18 +214,9 @@ ChannelResult channel_try_recv(Channel* channel, void* out)
     } else if (channel->backend == CHANNEL_BACKEND_SPSC) {
         SpscChannel* spsc = &channel->spsc;
 
-        if (sem_trywait(&spsc->items) != 0) {
-            return CHANNEL_RESULT_EMPTY;
-        }
-
         RingBufResult rb_err = spsc_ringbuf_pop(&spsc->ringbuf, out);
-        ChannelResult result = map_rb_err(rb_err);
 
-        if (result == CHANNEL_RESULT_OK) {
-            sem_post(&spsc->slots);
-        }
-
-        return result;
+        return map_rb_err(rb_err);
     }
 
     return CHANNEL_RESULT_ERROR;
@@ -237,14 +253,42 @@ ChannelResult channel_send(Channel* channel, const void* element)
     } else if (channel->backend == CHANNEL_BACKEND_SPSC) {
         SpscChannel* spsc = &channel->spsc;
 
-        if (sem_wait(&spsc->slots) != 0) {
-            return CHANNEL_RESULT_ERROR;
-        }
+        const RingBufResult fast_rb_err =
+            spsc_ringbuf_push(&spsc->ringbuf, element);
 
-        RingBufResult rb_err = spsc_ringbuf_push(&spsc->ringbuf, element);
+        if (fast_rb_err == RINGBUF_RESULT_FULL) {
+            if (pthread_mutex_lock(&spsc->mutex)) {
+                return CHANNEL_RESULT_ERROR;
+            }
 
-        if (rb_err == RINGBUF_RESULT_OK) {
-            sem_post(&spsc->items);
+            RingBufResult slow_rb_err;
+            SpscWait wait = { .mutex = &spsc->mutex,
+                              .waiting = &spsc->sender_waiting };
+
+            pthread_cleanup_push(spsc_finish_wait, &wait);
+
+            atomic_store_explicit(wait.waiting, true, memory_order_relaxed);
+            atomic_thread_fence(memory_order_seq_cst);
+
+            slow_rb_err = spsc_ringbuf_push(&spsc->ringbuf, element);
+
+            while (slow_rb_err == RINGBUF_RESULT_FULL) {
+                if (pthread_cond_wait(&spsc->cond, &spsc->mutex)) {
+                    slow_rb_err = RINGBUF_RESULT_ERROR;
+                    break;
+                }
+
+                slow_rb_err = spsc_ringbuf_push(&spsc->ringbuf, element);
+            }
+
+            pthread_cleanup_pop(1);
+
+            if (slow_rb_err == RINGBUF_RESULT_OK) {
+                spsc_notify(spsc, &spsc->receiver_waiting);
+                return CHANNEL_RESULT_OK;
+            }
+        } else if (fast_rb_err == RINGBUF_RESULT_OK) {
+            spsc_notify(spsc, &spsc->receiver_waiting);
             return CHANNEL_RESULT_OK;
         }
     }
@@ -283,14 +327,38 @@ ChannelResult channel_recv(Channel* channel, void* out)
     } else if (channel->backend == CHANNEL_BACKEND_SPSC) {
         SpscChannel* spsc = &channel->spsc;
 
-        if (sem_wait(&spsc->items) != 0) {
-            return CHANNEL_RESULT_ERROR;
-        }
+        const RingBufResult fast_rb_err = spsc_ringbuf_pop(&spsc->ringbuf, out);
 
-        RingBufResult rb_err = spsc_ringbuf_pop(&spsc->ringbuf, out);
+        if (fast_rb_err == RINGBUF_RESULT_EMPTY) {
+            if (pthread_mutex_lock(&spsc->mutex)) {
+                return CHANNEL_RESULT_ERROR;
+            }
 
-        if (rb_err == RINGBUF_RESULT_OK) {
-            sem_post(&spsc->slots);
+            RingBufResult slow_rb_err;
+            SpscWait wait = { .mutex = &spsc->mutex,
+                              .waiting = &spsc->receiver_waiting };
+            pthread_cleanup_push(spsc_finish_wait, &wait);
+
+            atomic_store_explicit(wait.waiting, true, memory_order_relaxed);
+            atomic_thread_fence(memory_order_seq_cst);
+            slow_rb_err = spsc_ringbuf_pop(&spsc->ringbuf, out);
+
+            while (slow_rb_err == RINGBUF_RESULT_EMPTY) {
+                if (pthread_cond_wait(&spsc->cond, &spsc->mutex) != 0) {
+                    slow_rb_err = RINGBUF_RESULT_ERROR;
+                    break;
+                }
+                slow_rb_err = spsc_ringbuf_pop(&spsc->ringbuf, out);
+            }
+
+            pthread_cleanup_pop(1);
+
+            if (slow_rb_err == RINGBUF_RESULT_OK) {
+                spsc_notify(spsc, &spsc->sender_waiting);
+                return CHANNEL_RESULT_OK;
+            }
+        } else if (fast_rb_err == RINGBUF_RESULT_OK) {
+            spsc_notify(spsc, &spsc->sender_waiting);
             return CHANNEL_RESULT_OK;
         }
     }
@@ -309,8 +377,8 @@ void channel_destroy(Channel* channel)
         pthread_cond_destroy(&channel->mutex.cond);
         ringbuf_destroy(&channel->mutex.ringbuf);
     } else if (channel->backend == CHANNEL_BACKEND_SPSC) {
-        sem_destroy(&channel->spsc.slots);
-        sem_destroy(&channel->spsc.items);
+        pthread_mutex_destroy(&channel->spsc.mutex);
+        pthread_cond_destroy(&channel->spsc.cond);
         spsc_ringbuf_destroy(&channel->spsc.ringbuf);
     }
 

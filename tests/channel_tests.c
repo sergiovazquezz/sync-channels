@@ -24,10 +24,10 @@ static void* recv_in_order(void* arg)
     return NULL;
 }
 
-static void channel_transfers_in_order()
+static void channel_transfers_in_order(ChannelBackend backend)
 {
     Channel* channel;
-    int rc = channel_create(&channel, CHANNEL_BACKEND_MUTEX, sizeof(size_t), 1);
+    int rc = channel_create(&channel, backend, sizeof(size_t), 1);
     assert(rc == 0 && "Failed to create channel\n");
 
     const size_t max_values = 1000;
@@ -90,10 +90,10 @@ static void* recv_cancel(void* arg)
     return NULL;
 }
 
-static void channel_usable_after_receiver_cancel()
+static void channel_usable_after_receiver_cancel(ChannelBackend backend)
 {
     Channel* channel;
-    int rc = channel_create(&channel, CHANNEL_BACKEND_MUTEX, sizeof(int), 1);
+    int rc = channel_create(&channel, backend, sizeof(int), 1);
     assert(rc == 0 && "Failed to create channel\n");
 
     pthread_t receiver;
@@ -108,7 +108,7 @@ static void channel_usable_after_receiver_cancel()
     assert(rc == 0 && status == PTHREAD_CANCELED);
 
     int send_value = 99;
-    ChannelResult result = channel_try_send(channel, &send_value);
+    ChannelResult result = channel_send(channel, &send_value);
     assert(result == CHANNEL_RESULT_OK);
 
     int recv_value = 0;
@@ -131,11 +131,11 @@ static void* worker_data_cancel(void* arg)
     return NULL;
 }
 
-static void channel_preserves_data_after_sender_cancel()
+static void channel_preserves_data_after_sender_cancel(ChannelBackend backend)
 {
     Channel* channel;
 
-    int rc = channel_create(&channel, CHANNEL_BACKEND_MUTEX, sizeof(int), 1);
+    int rc = channel_create(&channel, backend, sizeof(int), 1);
     assert(rc == 0);
 
     int send_value = 8;
@@ -154,7 +154,7 @@ static void channel_preserves_data_after_sender_cancel()
     assert(rc == 0 && status == PTHREAD_CANCELED);
 
     int recv_value = 0;
-    result = channel_try_recv(channel, &recv_value);
+    result = channel_recv(channel, &recv_value);
     assert(recv_value == send_value && result == CHANNEL_RESULT_OK);
 
     result = channel_try_recv(channel, &recv_value);
@@ -165,10 +165,13 @@ static void channel_preserves_data_after_sender_cancel()
 
 int main()
 {
-    channel_transfers_in_order();
+    channel_transfers_in_order(CHANNEL_BACKEND_MUTEX);
+    channel_transfers_in_order(CHANNEL_BACKEND_SPSC);
     channel_try_operations();
-    channel_usable_after_receiver_cancel();
-    channel_preserves_data_after_sender_cancel();
+    channel_usable_after_receiver_cancel(CHANNEL_BACKEND_MUTEX);
+    channel_usable_after_receiver_cancel(CHANNEL_BACKEND_SPSC);
+    channel_preserves_data_after_sender_cancel(CHANNEL_BACKEND_MUTEX);
+    channel_preserves_data_after_sender_cancel(CHANNEL_BACKEND_SPSC);
 
     return 0;
 }
