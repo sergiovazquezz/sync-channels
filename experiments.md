@@ -17,4 +17,12 @@
 
 - Replacing `%` to calculate the index with an increase and wrap at capacity.
 
+### SPSC
+
+- On small channels spin before blocking.
+
 ## To try
+
+### Atomic Channels
+
+- Replace the mutex+cond with a Futex.

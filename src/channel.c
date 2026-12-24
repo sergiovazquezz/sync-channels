@@ -9,6 +9,15 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 
+static inline void cpu_relax()
+{
+#if defined(__x86_64__)
+    __asm__ volatile("pause");
+#elif defined(__aarch64__)
+    __asm__ volatile("yield");
+#endif
+}
+
 static inline ChannelResult map_rb_err(RingBufResult e)
 {
     switch (e) {
@@ -257,6 +266,18 @@ ChannelResult channel_send(Channel* channel, const void* element)
             spsc_ringbuf_push(&spsc->ringbuf, element);
 
         if (fast_rb_err == RINGBUF_RESULT_FULL) {
+            const size_t spin_count = spsc->ringbuf.capacity < 96 ? 128 : 0;
+
+            for (size_t i = 0; i < spin_count; ++i) {
+                if (spsc_ringbuf_push(&spsc->ringbuf, element) ==
+                    RINGBUF_RESULT_OK) {
+                    spsc_notify(spsc, &spsc->receiver_waiting);
+                    return CHANNEL_RESULT_OK;
+                }
+
+                cpu_relax();
+            }
+
             if (pthread_mutex_lock(&spsc->mutex)) {
                 return CHANNEL_RESULT_ERROR;
             }
@@ -330,6 +351,18 @@ ChannelResult channel_recv(Channel* channel, void* out)
         const RingBufResult fast_rb_err = spsc_ringbuf_pop(&spsc->ringbuf, out);
 
         if (fast_rb_err == RINGBUF_RESULT_EMPTY) {
+            const size_t spin_count = spsc->ringbuf.capacity < 96 ? 128 : 0;
+
+            for (size_t i = 0; i < spin_count; ++i) {
+                if (spsc_ringbuf_pop(&spsc->ringbuf, out) ==
+                    RINGBUF_RESULT_OK) {
+                    spsc_notify(spsc, &spsc->sender_waiting);
+                    return CHANNEL_RESULT_OK;
+                }
+
+                cpu_relax();
+            }
+
             if (pthread_mutex_lock(&spsc->mutex)) {
                 return CHANNEL_RESULT_ERROR;
             }

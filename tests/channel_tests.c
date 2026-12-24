@@ -50,10 +50,10 @@ static void channel_transfers_in_order(ChannelBackend backend)
     channel_destroy(channel);
 }
 
-static void channel_try_operations()
+static void channel_try_operations(ChannelBackend backend)
 {
     Channel* channel;
-    int rc = channel_create(&channel, CHANNEL_BACKEND_MUTEX, sizeof(int), 2);
+    int rc = channel_create(&channel, backend, sizeof(int), 2);
     assert(rc == 0 && "Failed to create channel\n");
 
     int recv = 0;
@@ -165,13 +165,20 @@ static void channel_preserves_data_after_sender_cancel(ChannelBackend backend)
 
 int main()
 {
-    channel_transfers_in_order(CHANNEL_BACKEND_MUTEX);
-    channel_transfers_in_order(CHANNEL_BACKEND_SPSC);
-    channel_try_operations();
-    channel_usable_after_receiver_cancel(CHANNEL_BACKEND_MUTEX);
-    channel_usable_after_receiver_cancel(CHANNEL_BACKEND_SPSC);
-    channel_preserves_data_after_sender_cancel(CHANNEL_BACKEND_MUTEX);
-    channel_preserves_data_after_sender_cancel(CHANNEL_BACKEND_SPSC);
+#define NUM_CHANNEL_BACKENDS 2
+    const ChannelBackend backends[] = { CHANNEL_BACKEND_MUTEX,
+                                        CHANNEL_BACKEND_SPSC };
+
+    const size_t num_backends = sizeof(backends) / sizeof(backends[0]);
+
+    for (size_t i = 0; i < num_backends; ++i) {
+        ChannelBackend backend = backends[i];
+
+        channel_transfers_in_order(backend);
+        channel_try_operations(backend);
+        channel_usable_after_receiver_cancel(backend);
+        channel_preserves_data_after_sender_cancel(backend);
+    }
 
     return 0;
 }
